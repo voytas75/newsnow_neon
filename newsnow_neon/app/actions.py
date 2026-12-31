@@ -6,7 +6,7 @@ Updates: v0.52 - 2025-11-18 - Extracted mute helpers from controller.
 from __future__ import annotations
 
 import re
-from urllib.parse import urlparse
+from urllib.parse import urlsplit
 
 from ..models import Headline
 
@@ -72,49 +72,45 @@ def derive_source_term(headline: Headline) -> str | None:
     src_val = headline.source if isinstance(headline.source, str) else ""
     label = src_val.strip() or None
 
-    def _clean_netloc(netloc: str) -> str:
-        netloc = netloc.split("@")[-1]
-        netloc = netloc.split(":")[0]
-        netloc = netloc.lower().strip()
-        if netloc.startswith("www."):
-            netloc = netloc[4:]
-        return netloc
-
-    def _is_newsnow(netloc: str) -> bool:
-        return (
-            netloc.endswith("newsnow.co.uk")
-            or netloc.endswith("newsnow.com")
-            or netloc == "c.newsnow.com"
-        )
-
     if url_val.strip():
-        try:
-            original = _clean_netloc(urlparse(url_val).netloc or "")
-        except Exception:
-            original = ""
+        original = _source_hostname(url_val)
 
-        resolved_netloc = original
+        resolved_host = original
         try:
             # Lazy import to avoid heavy import graph and cycles.
             from ..http_client import resolve_final_url
 
             final_url = resolve_final_url(url_val, timeout=8)
-            resolved_netloc = _clean_netloc(urlparse(final_url).netloc or "")
+            resolved_host = _source_hostname(final_url)
         except Exception:
-            # If resolution fails, keep original netloc.
+            # If resolution fails, keep original hostname.
             pass
 
-        if resolved_netloc and not _is_newsnow(resolved_netloc):
-            return resolved_netloc
+        if resolved_host and not _is_newsnow_redirector(resolved_host):
+            return resolved_host
 
         # If destination is still NewsNow or empty, prefer source label.
         if label:
             return label
 
         # As last resort, avoid returning NewsNow domain.
-        if original and not _is_newsnow(original):
+        if original and not _is_newsnow_redirector(original):
             return original
 
         return None
 
     return label
+
+
+def _source_hostname(url: str) -> str:
+    try:
+        hostname = urlsplit(url).hostname or ""
+    except ValueError:
+        return ""
+    return hostname.rstrip(".").removeprefix("www.")
+
+
+def _is_newsnow_redirector(hostname: str) -> bool:
+    return hostname in {"newsnow.co.uk", "newsnow.com"} or hostname.endswith(
+        (".newsnow.co.uk", ".newsnow.com")
+    )
