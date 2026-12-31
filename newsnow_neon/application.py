@@ -17,7 +17,6 @@ from dataclasses import replace
 from tkinter import messagebox
 from typing import Any, Callable, Dict, FrozenSet, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 import threading
-from urllib.parse import urlparse
 
 from .config import (
     COLOR_PROFILES,
@@ -926,32 +925,10 @@ class AINewsApp(tk.Tk):
 
         # Resolve the final URL in a background thread to avoid UI blocking.
         def worker() -> None:
-            term: Optional[str] = None
-            url_val = headline.url if isinstance(headline.url, str) else ""
-            if url_val.strip():
-                try:
-                    # Lightweight final-URL resolution via shared HTTP client
-                    from .http_client import resolve_final_url
-                    resolved = resolve_final_url(url_val, timeout=8)
-                    parsed = urlparse(resolved)
-                    netloc = parsed.netloc or ""
-                    # Normalize domain: strip auth/port and www prefix
-                    netloc = netloc.split("@")[-1].split(":")[0].lower()
-                    if netloc.startswith("www."):
-                        netloc = netloc[4:]
-                    # Avoid muting NewsNow redirector domains
-                    redirect_suffixes = ("newsnow.com", "newsnow.co.uk")
-                    if netloc and not any(netloc.endswith(s) for s in redirect_suffixes):
-                        term = netloc
-                except Exception:
-                    # Fall back to deriving from existing helpers
-                    term = None
-
-            if not term:
-                try:
-                    term = _derive_source_term_fn(headline)
-                except Exception:
-                    term = None
+            try:
+                term = _derive_source_term_fn(headline)
+            except Exception:
+                term = None
 
             def finalize() -> None:
                 if not term:
